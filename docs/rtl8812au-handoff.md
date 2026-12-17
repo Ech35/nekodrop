@@ -10,6 +10,14 @@
 
 候选包中的构建清单、源码包和检查结果保留构建时状态。本节是后续用户反馈，已生成的安装器、源码包及其哈希保持不变。
 
+## 2026-12-17 GitHub 备份与发布准备
+
+已通过 GitHub 连接器建立并上传 [feat/rtl8812au-native-usb 分支](https://github.com/Ech35/nekodrop/tree/feat/rtl8812au-native-usb) 的源码快照。第一次公开快照为 `2eb740443d5a532f7a606813ad41b1c757805094`，其 Git tree 与本地 `45ab403fe588fa9e1043f9e4e908894d19138b15` 完全一致，42 个新增或修改文件均已包含。原始本地提交未改写，另保留 `archive/rtl8812au-local-before-publication-20261217` 分支和包含完整历史的 Git bundle。
+
+发布说明、安装与恢复步骤见 `rtl8812au-release.md`，来源和逐项许可证材料见 `rtl8812au-licenses.md`。`tools/rtl8812au/prepare_release.py` 核验原安装器及源码包哈希、源码 ZIP 完整性和 14 份许可证原文后，生成六个发布附件。`tools/rtl8812au/publish_release.py` 默认只作本地检查，显式传入 `--publish` 才会调用 GitHub，在草稿中逐项上传并核验服务端 SHA-256，然后发布为预发布版并核对匿名访问。
+
+当前安装包尚未发布到 GitHub Releases。本机 Git 缺少登录凭据，网页发布连接连续超时。已向用户请求一次 GitHub 登录授权；授权完成后，将本地分支正常推送以补齐原始提交历史，把轻量标签 `rtl8812au-3.1.3-rc1` 固定到安装器来源提交 `0626e4fad40ed00f960734ed4f9f9ea72326ca15`，再使用发布脚本上传。标签不以 `v` 开头，避免触发沿用的官方自动发布流程。本轮没有重新构建安装器或进行硬件操作。
+
 ## 候选包构建时的状态
 
 候选包构建时属于离线开发阶段。代码、编译与模拟检查通过，整合版当时尚未安装到 Megatron。该构建阶段没有运行正常 radio 启动命令、加载固件、替换网卡驱动、停止现有服务或操作用户的 iPhone。
