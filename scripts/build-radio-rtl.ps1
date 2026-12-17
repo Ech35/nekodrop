@@ -31,6 +31,10 @@ if ($LASTEXITCODE -ne 0) { throw 'RTL USB radio patch failed' }
 & python -I "$PSScriptRoot\patch-radio-c822.py" $winawdl
 if ($LASTEXITCODE -ne 0) { throw 'RTL8822CE patch failed' }
 
+# RTL8812AU (0BDA:8812 REV_0000): Jaguar1 on the same WinUSB/libusb entry.
+& python -I "$PSScriptRoot\patch-radio-8812au.py" $winawdl
+if ($LASTEXITCODE -ne 0) { throw 'RTL8812AU patch failed' }
+
 $vcpkgCandidates = New-Object System.Collections.Generic.List[string]
 foreach ($c in $env:VCPKG_ROOT, $env:VCPKG_INSTALLATION_ROOT, 'C:\vcpkg') {
   if ($c) { $vcpkgCandidates.Add($c) }
@@ -78,10 +82,10 @@ $build = Join-Path $repo 'build\rtlradio'
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 if ($LASTEXITCODE -ne 0) { throw "cmake configure failed ($LASTEXITCODE)" }
 
-& $tools.CMake --build $build --target winawdl_radio block_ack_test reorder_buffer_test outgoing_session_test dma_address_test
+& $tools.CMake --build $build --target winawdl_radio block_ack_test reorder_buffer_test outgoing_session_test dma_address_test rtl8812au_usb_test
 if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
 
-foreach ($test in 'block_ack_test.exe', 'reorder_buffer_test.exe', 'outgoing_session_test.exe', 'dma_address_test.exe') {
+foreach ($test in 'block_ack_test.exe', 'reorder_buffer_test.exe', 'outgoing_session_test.exe', 'dma_address_test.exe', 'rtl8812au_usb_test.exe') {
   & (Join-Path $build $test)
   if ($LASTEXITCODE -ne 0) { throw "$test failed ($LASTEXITCODE)" }
 }

@@ -11,8 +11,8 @@ public sealed class RealtekBackend : IVendorBackend
     public RadioVendor Vendor => RadioVendor.Realtek;
     public string VendorId => "10EC";
     /// <summary>TP-Link sells the RTL8832CU (C8852C die) under its own USB VID.</summary>
-    public IReadOnlyList<string> UsbVendorIds { get; } = ["2357"];
-    public IReadOnlyList<IChipModule> Chips { get; } = [new Rtl8852Chip(), new Rtl8852UsbChip(), new Rtw89Chip()];
+    public IReadOnlyList<string> UsbVendorIds { get; } = ["2357", "0BDA"];
+    public IReadOnlyList<IChipModule> Chips { get; } = [new Rtl8852Chip(), new Rtl8852UsbChip(), new Rtl8812UsbChip(), new Rtw89Chip()];
 
     public IReadOnlyList<string> BuildArgs(IChipModule chip, RadioStart s)
     {
@@ -59,4 +59,17 @@ public sealed class Rtw89Chip : IChipModule
     public ChipTraits Traits { get; } = new() { Stop = RadioStop.QuitCheckExit };
     public RadioOptions Supported(AdapterProfile profile) => RadioOptions.HighThroughput;
     public IEnumerable<string> ChipArgs(RadioStart s) => s.FirmwareCountry is { } c ? ["--country", c] : [];
+}
+
+/// <summary>RTL8812AU Jaguar1 over WinUSB. The integrated build still needs field validation.</summary>
+public sealed class Rtl8812UsbChip : IChipModule
+{
+    public ChipKind Kind => ChipKind.Rtl8812Usb;
+    public RadioVendor Vendor => RadioVendor.Realtek;
+    public string ExeName => "nekodrop-radio-rtl.exe";
+    public ChipTraits Traits { get; } = new() { Stop = RadioStop.ExitsOnPipeClose };
+    // The prior Megatron transfer test used 20 MHz. Wider modes remain disabled.
+    public RadioOptions Supported(AdapterProfile profile) => RadioOptions.None;
+    public RadioStart Adapt(RadioStart s) => s with { Width = 20, HighThroughput = false, AwdlHe80Off = true };
+    public IEnumerable<string> ChipArgs(RadioStart s) => ["--usb", "0bda:8812"];
 }

@@ -19,6 +19,9 @@ struct Sim {
     no_gateway: bool,
     restore_fail: bool,
     fail_proxy: bool,
+    missing: bool,
+    fail_radio: bool,
+    last_launch: Option<RadioLaunch>,
 }
 pub struct MockHardwareBackend {
     profile: AdapterProfile,
@@ -82,6 +85,7 @@ impl HardwareBackend for MockHardwareBackend {
     }
     fn find(&self, _: Option<&str>) -> Option<CardInfo> {
         self.record("find");
+        if self.state().missing { return None; }
         let proxy = self.state().proxy;
         Some(CardInfo {
             instance_id: "PCI\\mock".into(),
@@ -224,9 +228,11 @@ impl HardwareBackend for MockHardwareBackend {
     fn dns(&self, _: Uuid, _: Instant) {
         self.record("dns")
     }
-    fn radio(&self, _: RadioLaunch, g: u64) -> Result<()> {
+    fn radio(&self, launch: RadioLaunch, g: u64) -> Result<()> {
         self.record("radio");
         let mut m = self.state();
+        m.last_launch = Some(launch);
+        if m.fail_radio { return Err("mock USB open failed".into()); }
         m.radio = true;
         m.generation = g;
         Ok(())
@@ -802,7 +808,64 @@ fn sleep_wipes_the_card() {
         assert_eq!(s.lock().rt.unclean, !works, "code10={code10}");
     }
 }
+#[cfg_attr(test, test)]
+fn rtl8812au_normal_usb_lifecycle() {
+    let config = ServiceConfig { mode: NetMode::OnDemand, ..Default::default() };
+    let wake = json!({"do":"wake","fromBle":true});
+    let (s, h, t) = setup(config.clone(), ChipKind::Rtl8812Usb);
+    s.boot();
+    s.tick(t);
+    assert!(!h.state().proxy);
+    s.dispatch(1, &wake, t);
+    s.tick(t);
+    h.line("radio: ready on channel 6, waiting for a client");
+    s.tick(t);
+    assert_eq!(s.snapshot()["radio"], "on");
+    {
+        let m = h.state();
+        let launch = m.last_launch.as_ref().unwrap();
+        assert_eq!(launch.exe_name, "nekodrop-radio-rtl.exe");
+        assert!(launch.args.windows(2).any(|w| w == ["--usb", "0bda:8812"]));
+        assert!(!launch.args.contains(&"--sta-config".into()));
+    }
+    s.dispatch(1, &json!({"do":"stop"}), t + sec(1));
+    s.tick(t + sec(1));
+    s.tick(t + sec(2));
+    assert!(!h.state().radio && !h.state().proxy);
+    h.ordered(&["proxy", "radio", "kill", "vendor"]);
+
+    for absent in [true, false] {
+        let (s, h, t) = setup(config.clone(), ChipKind::Rtl8812Usb);
+        {
+            let mut m = h.state();
+            m.missing = absent;
+            m.fail_radio = !absent;
+        }
+        s.boot();
+        s.tick(t);
+        s.dispatch(1, &wake, t);
+        s.tick(t);
+        s.tick(t + sec(1));
+        assert!(!h.state().radio, "USB absent={absent}");
+        assert_ne!(s.snapshot()["radio"], "on");
+        if absent { assert!(!h.state().proxy); }
+        s.shutdown();
+    }
+
+    // A mock process exit covers Supervisor cleanup. Physical USB removal,
+    // re-enumeration and Windows hand-back still require the real device.
+    let (s, h, t) = setup(config, ChipKind::Rtl8812Usb);
+    s.boot(); s.tick(t);
+    s.dispatch(1, &wake, t); s.tick(t);
+    h.line("radio: ready on channel 6, waiting for a client"); s.tick(t);
+    h.state().radio = false;
+    s.tick(t + sec(1)); s.tick(t + sec(2));
+    assert_ne!(s.snapshot()["radio"], "on");
+    s.shutdown();
+}
+
 pub fn selftest() {
+    rtl8812au_normal_usb_lifecycle();
     sleep_and_wake();
     sleep_wipes_the_card();
     concurrent();

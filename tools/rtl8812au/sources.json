@@ -1,0 +1,13 @@
+{
+  "nekodrop_base": "363fb4b9a7296327181f0f4ea172720c042ba886",
+  "winawdl": "0db7031589dc2bca03c0893db341176376962047",
+  "devourer": "5392cec53545c352c12bdf42880c4941c844d592",
+  "libusb": "87a55632db62c9bdc58cd31d3ccfa673f1bb017f",
+  "firmware": {
+    "source_file": "hal/hal8812a_fw.c",
+    "array": "array_mp_8812a_fw_nic",
+    "version": "52.10",
+    "size": 27054,
+    "sha256": "ede3943f70b5d5e73bffef4ba9558f424a690c129cec87d693ef94aaed2e6d15"
+  }
+}

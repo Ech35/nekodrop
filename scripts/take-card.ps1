@@ -15,7 +15,7 @@ $intelHw = Get-WifiCardHardwareId
 if ($intelHw) { $takes += @{ Settings = $DriverSettings; HardwareId = $intelHw; Show = 'Show-WifiCardDriver' } }
 $usbHw = Get-WinUsbCardHardwareId
 if ($usbHw) { $takes += @{ Settings = $WinUsbSettings; HardwareId = $usbHw; Show = 'Show-WinUsbCardDriver' } }
-if (-not $takes.Count) { throw 'No supported Wi-Fi card found (Intel PCIe, or the TP-Link RTL8832CU USB adapter).' }
+if (-not $takes.Count) { throw 'No supported Wi-Fi card found (Intel PCIe, TP-Link RTL8832CU or Realtek RTL8812AU USB).' }
 if (-not (Test-OtherNetwork) -and -not $Force) {
   throw ('No other network connection is up. Taking the card turns Wi-Fi off; ' +
          'plug in a cable or USB tethering first, or pass -Force.')

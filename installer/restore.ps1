@@ -30,7 +30,7 @@ $SupportedIntelIds = @('43F0', 'A0F0', '02F0', '06F0', '34F0', '3DF0', '4DF0', '
 $KnownCatalogIds = @($SupportedIntelIds | ForEach-Object { "8086:$_" }) + @('8086:272B', '10EC:C852', '10EC:B852', '10EC:B85B', '10EC:8922', '14C3:7902', '14C3:7961', '14C3:0608', '14C3:7922', '14C3:0616', '14C3:7925', '14C3:0717', '14C3:7927', '14C3:6639', '14C3:0738')
 # The USB adapters the radio drives over WinUSB ('vendor:device'), kept in step
 # with driver/winusb/nekodrop_winusb.inf and the installer/report tables.
-$KnownUsbCatalogIds = @('2357:0150')
+$KnownUsbCatalogIds = @('2357:0150', '0BDA:8812')
 $ProxyInfNames = @('winawdl_regproxy.inf', 'nekodrop-wlan.inf', 'nekodrop_winusb.inf')
 $ProxyServices = @('WUDFRd', 'nekodrop-wlan', 'WinUSB')
 $ProxyProvider = 'winairdrop project'
@@ -41,6 +41,7 @@ $VendorProfiles = @{
   '17CB' = @{ Name = 'Qualcomm';         ProviderPatterns = @('Qualcomm');                          DownloadHint = 'your PC maker or Windows Update' }
   '168C' = @{ Name = 'Qualcomm Atheros'; ProviderPatterns = @('Qualcomm', 'Atheros');               DownloadHint = 'your PC maker or Windows Update' }
   '14E4' = @{ Name = 'Broadcom';         ProviderPatterns = @('Broadcom');                          DownloadHint = 'your PC maker or Windows Update' }
+  '0BDA' = @{ Name = 'Realtek'; ProviderPatterns = @('Realtek'); DownloadHint = 'your adapter maker or Windows Update' }
   '2357' = @{ Name = 'TP-Link';          ProviderPatterns = @('Realtek', 'TP-Link');                DownloadHint = 'tp-link.com or Windows Update' }
 }
 
@@ -64,11 +65,12 @@ function Get-UsbVendorDevice([string]$InstanceId) {
   $id = "$InstanceId".Trim().ToUpper()
   if ($id -match '^USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})(?:&|\\|$)') {
     $v = $Matches[1]; $d = $Matches[2]
+    if ($v -eq '0BDA' -and $d -eq '8812' -and $id -notmatch '^USB\\VID_0BDA&PID_8812(?:&REV_0000)?(?:\\|$)') { return $null }
     return [pscustomobject]@{
       VendorId   = $v
       DeviceId   = $d
       Key        = ($v + ':' + $d)
-      HardwareId = "USB\VID_$v&PID_$d"
+      HardwareId = ("USB\VID_$v&PID_$d" + $(if ($v -eq '0BDA' -and $d -eq '8812') { '&REV_0000' } else { '' }))
     }
   }
   return $null
@@ -294,6 +296,8 @@ function Select-VendorInfPackage(
     return $path
   }
 
+  # A vendor package may list the generic ID even when our binding is revision-specific.
+  if ($HardwareId -eq 'USB\VID_0BDA&PID_8812&REV_0000') { $HardwareId = 'USB\VID_0BDA&PID_8812' }
   $profile = Get-VendorProfile $VendorId
   if (-not $profile.ProviderPatterns.Count) { return $null }
   $pattern = ($profile.ProviderPatterns | ForEach-Object { [regex]::Escape($_) }) -join '|'
@@ -478,6 +482,20 @@ if ($SelfTest) {
   if ($pick -ne 'C:\Windows\INF\oem12.inf') { $fail += "MT7922 package from INF files not picked (a newer MT7902 one must not win): got '$pick'" }
   if ($null -ne (Select-VendorInfPackage @() @($mt02, $ours) '14C3' 'C:\Windows' { param($p) $false } { param($p) '' } -HardwareId 'PCI\VEN_14C3&DEV_7922')) { $fail += 'a package for another chip was picked' }
 
+
+  $auId = 'USB\VID_0BDA&PID_8812\test'
+  $au = Get-UsbVendorDevice $auId
+  if (-not $au -or $au.HardwareId -ne 'USB\VID_0BDA&PID_8812&REV_0000') { $fail += 'AU narrow restore binding ID' }
+  $auVendor = Dev $auId 'RtlWlanu' 'oem51.inf' 'Realtek' 'RTL8812AU'
+  if ((Resolve-RestoreTargetDevice @($auVendor) @()).InstanceId -ne $auId) { $fail += 'AU vendor device not selected for restore' }
+  $auBound = Dev $auId 'WinUSB' 'oem52.inf' 'winairdrop project' 'RTL8812AU'
+  if ((Resolve-RestoreTargetDevice @($auBound) @('oem52.inf')).InstanceId -ne $auId) { $fail += 'AU WinUSB device not selected for restore' }
+  foreach ($badAu in 'USB\VID_0BDA&PID_88120', 'USB\VID_0BDA&PID_8812&REV_0001', 'USB\VID_0BDA&PID_8812&MI_00') {
+    if (Resolve-RestoreTargetDevice @((Dev $badAu 'RtlWlanu' 'oem51.inf' 'Realtek' 'RTL8812AU')) @()) { $fail += "AU restore scope widened: $badAu" }
+  }
+  $auStore = @([pscustomobject]@{ DriverName='oem51.inf'; OriginalName='netrtwlanu.inf'; ProviderName='Realtek'; ClassName='Net'; DriverVersion='12/16/2025 1030.52.1216.2025'; InfText="[Version]`nClass=Net`nUSB\VID_0BDA&PID_8812" })
+  $auPackage = Select-VendorInfPackage @() $auStore '0BDA' 'C:\Windows' {param($p) $false} {param($p) ''} -HardwareId 'USB\VID_0BDA&PID_8812&REV_0000'
+  if ($auPackage -ne 'C:\Windows\INF\oem51.inf') { $fail += 'AU generic vendor INF restore lookup' }
   # 8. USB adapters (TP-Link RTL8832CU, 2357:0150): parsing, WinUSB binding and
   #    vendor hand-back, with the same 4-hex boundary.
   $usbId = 'USB\VID_2357&PID_0150\00E04C000001'

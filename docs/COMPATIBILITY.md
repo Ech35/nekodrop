@@ -59,6 +59,7 @@ The USB path does not use the PCIe register proxy: `nekodrop-radio-rtl.exe --usb
 | Card / Family | USB ID | Modes | Status |
 |---|---|---|---|
 | **Realtek RTL8832CU / RTL8852CU** (C8852C die) | `2357:0150` (TP-Link RTL8832CU, `USB\VID_2357&PID_0150`) | On-Demand only (WinUSB, administrator, offline while active) | 🧪 **Experimental**, built in (`nekodrop-radio-rtl.exe --usb 2357:0150`). Two-way AirDrop tested with an iPhone: PC→iPhone ~2.5 MB/s over 200 MB, iPhone→PC ~10 MB/s. TX rides the phone's AWDL channel hops, so speed varies with channel overlap. Gold once TX is stable and Wi-Fi hand-back is verified on a clean machine |
+| **Realtek RTL8812AU** (Jaguar1) | `0BDA:8812`, `REV_0000` | Existing USB On-Demand flow, 20 MHz | **Development build** on this branch. Offline catalog, native and rollback mock tests pass. The earlier dedicated build transferred both ways on Megatron at channel 6 / 20 MHz. This integrated build has not been installed or hardware-tested. Driver hand-back, 5 GHz and lifecycle tests are pending. [Integration record](rtl8812au-handoff.md) |
 
 ---
 

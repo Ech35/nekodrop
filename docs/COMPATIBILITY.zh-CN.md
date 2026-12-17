@@ -58,6 +58,7 @@ USB 路径不经 PCIe 寄存器代理：`nekodrop-radio-rtl.exe --usb 2357:0150`
 | 网卡 / 系列 | USB ID | 支持模式 | 状态 |
 |---|---|---|---|
 | **Realtek RTL8832CU / RTL8852CU**（C8852C die） | `2357:0150`（TP-Link RTL8832CU，`USB\VID_2357&PID_0150`） | 仅按需接管（WinUSB，需管理员，期间不上网） | 🧪 **实验性**，已内置（`nekodrop-radio-rtl.exe --usb 2357:0150`）。已与 iPhone 实测双向 AirDrop：PC→iPhone 200 MB 约 2.5 MB/s，iPhone→PC 约 10 MB/s；发送与手机共用 AWDL 跳信道，速度随信道重叠波动。发送稳定且在干净机器上验证交还 Wi-Fi 后定 Gold |
+| **Realtek RTL8812AU**（Jaguar1） | `0BDA:8812`，`REV_0000` | 官方 USB 按需流程，20 MHz | **开发分支版本**，目录、无线后端及恢复模拟检查通过。此前专用版在 Megatron 的信道 6 / 20 MHz 双向传输通过。本次整合版尚未安装或真机验证，驱动恢复、5 GHz 收发和生命周期测试待完成。[整合记录](rtl8812au-handoff.md) |
 
 ---
 

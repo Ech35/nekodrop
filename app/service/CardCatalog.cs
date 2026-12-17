@@ -53,7 +53,8 @@ public sealed record AdapterProfile(string VendorId, string DeviceId, string Ven
     public string Bus { get; init; } = CardCatalog.PciBus;
 
     /// <summary>The hardware ID Windows binds a driver to (UpdateDriverForPlugAndPlayDevices).</summary>
-    public string HardwareId => CardCatalog.HardwareIdOf(Bus, VendorId, DeviceId);
+    public string HardwareId => CardCatalog.HardwareIdOf(Bus, VendorId, DeviceId) +
+        (Chip == ChipKind.Rtl8812Usb ? "&REV_0000" : "");
 
     /// <summary>The proxy INF's name without extension, as found inside a renamed oemNN.inf (issue #12).</summary>
     public string ProxyInfStem => Path.GetFileNameWithoutExtension(ProxyInfName);
@@ -214,6 +215,9 @@ public static class CardCatalog
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         new AdapterProfile("14C3", "0608", "MediaTek", "MT7921 (RZ608)", ChipKind.Mt792x, MtkRadioOnDemandCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
+        // The radio validates bcdDevice=0000 and SYS_CFG2=04 before firmware load.
+        new AdapterProfile("0BDA", "8812", "Realtek", "RTL8812AU (USB, experimental)", ChipKind.Rtl8812Usb, RtlUsbCaps,
+            UsbProxyInf, UsbProxyService, ProxyProvider, ["Realtek"], Active: true) { Bus = UsbBus },
         // TP-Link RTL8832CU (USB, C8852C die): the RTL8852 devourer radio over WinUSB
         // (nekodrop-radio-rtl.exe --usb 2357:0150). On demand only, and no BAR to map.
         new AdapterProfile("2357", "0150", "TP-Link", "RTL8832CU (USB)", ChipKind.Rtl8852Usb, RtlUsbCaps,
@@ -273,6 +277,12 @@ public static class CardCatalog
 
     static bool IsHex4(string s) => RadioHardwareId.IsHex4(s);
 
+    // Instance paths omit REV. The INF and radio validate the revision as well.
+    static bool Rtl8812auIdInScope(string id) => id.Split('\\').ElementAtOrDefault(1)?.Split('&').All(part =>
+        !part.StartsWith("MI_", StringComparison.OrdinalIgnoreCase) &&
+        (!part.StartsWith("REV_", StringComparison.OrdinalIgnoreCase) ||
+         part.Equals("REV_0000", StringComparison.OrdinalIgnoreCase))) == true;
+
     const string Ax201SofHrId = @"PCI\VEN_8086&DEV_7AF0&SUBSYS_00748086";
     const string Ax201SofHr7A70Id = @"PCI\VEN_8086&DEV_7A70&SUBSYS_00748086";
     internal static readonly AdapterProfile Ax201SofHr = Intel("7AF0", "AX201 (SoF/HR2)");
@@ -303,6 +313,7 @@ public static class CardCatalog
     {
         if (TryParseBusId(instanceId, out var bus, out var vendor, out var device))
         {
+            if (bus == UsbBus && vendor == "0BDA" && device == "8812" && !Rtl8812auIdInScope(instanceId)) return null;
             if (MatchesPrefixId(instanceId, Ax201SofHrId)) return Ax201SofHr;
             if (MatchesPrefixId(instanceId, Ax201SofHr7A70Id)) return Ax201SofHr7A70;
             if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
@@ -394,6 +405,8 @@ public static class CardCatalog
         new("mt7922", "MediaTek MT7922 / MT7921 (RZ616 / RZ608)", "14C3", ChipKind.Mt792x, MtkRadioCaps, MtkRadioProviders),
         new("rtl8832cu", "TP-Link RTL8832CU (USB)", "2357", ChipKind.Rtl8852Usb, RtlUsbCaps, ["Realtek", "TP-Link"])
             { Bus = UsbBus, VendorName = "TP-Link" },
+        new("rtl8812au", "Realtek RTL8812AU (USB, experimental)", "0BDA", ChipKind.Rtl8812Usb, RtlUsbCaps, ["Realtek"])
+            { Bus = UsbBus, VendorName = "Realtek" },
     ];
 
     /// <summary>
@@ -407,6 +420,7 @@ public static class CardCatalog
         if (m is null || m.Bus != bus || m.VendorId != v || (m.Key == "mt7925" && d is not ("7925" or "0717"))) return null;
         if (m.Key == "mt7927" && d is not ("7927" or "6639" or "0738")) return null;
         if (m.Chip == ChipKind.Rtw89 && d != "8922") return null;
+        if (m.Chip == ChipKind.Rtl8812Usb && (d != "8812" || !Rtl8812auIdInScope(instanceOrHardwareId))) return null;
         // An MT7925 or MT7927 picked as its MT7902 sibling still runs its own path (same daemon, --mt7925 / --mt7927).
         var chip = m.Chip == ChipKind.Mt7902 && d is "7925" or "0717" ? ChipKind.Mt7925
                  : m.Chip == ChipKind.Mt7902 && d is "7927" or "6639" or "0738" ? ChipKind.Mt7927 : m.Chip;
@@ -473,10 +487,10 @@ public static class CardCatalog
 
         // The Intel IDs checked below, plus the Ma AX211 (7E40), BE200, RTL8852CE, RTL8852BE (B852/B85B),
         // RTL8922AE, MT7902, MT7925 and its RZ717 ID (#195), four MT7922/MT7921 IDs, three MT7927 IDs
-        // and the RTL8832CU USB adapter: 36 active profiles.
+        // and the RTL8832CU / RTL8812AU USB adapters: 37 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40", "E440"];
-        Check(ActiveProfiles.Count == intel.Length + 17, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 17}");
+        Check(ActiveProfiles.Count == intel.Length + 18, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 18}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -932,6 +946,27 @@ public static class CardCatalog
                                       (@"C:\Windows\INF\oem22.inf", pciOnly, t0.AddDays(9))], pusb) == @"C:\Windows\INF\oem20.inf",
                   "USB driver-store fallback did not pick the adapter's vendor INF");
         }
+
+        // AU joins the normal USB lifecycle. Binding is revision-specific, while
+        // restoring the Realtek driver also accepts its generic vendor INF.
+        var au = MatchActive(@"USB\VID_0BDA&PID_8812&REV_0000");
+        Check(au is { Chip: ChipKind.Rtl8812Usb, Bus: UsbBus } &&
+              au.HardwareId == @"USB\VID_0BDA&PID_8812&REV_0000" &&
+              au.ProxyInfName == UsbProxyInf && au.ProxyService == "WinUSB" &&
+              au.Capabilities.MinBarBytes == 0, "RTL8812AU profile and binding");
+        if (au is not null)
+        {
+            Check(EffectiveMode(NetMode.Concurrent, au.Capabilities) == NetMode.OnDemand, "AU mode");
+            Check(SupportedOptions(au) == RadioOptions.None, "AU must not advertise HE80");
+            foreach (var ch in new[] { 6, 44, 149, 36 })
+                Check(SameLaunch(BuildRadioLaunch(au, ch, "", "sta.conf", true, true, true, true, highThroughput: true),
+                                 "nekodrop-radio-rtl.exe", ch.ToString(), "--width", "20", "--usb", "0bda:8812"), "AU normal USB launch");
+            var vendorAu = "[Version]\nClass=Net\nProvider=Realtek\n[D]\nX=I,USB\\VID_0BDA&PID_8812\n";
+            Check(Card.PickVendorInf([("au.inf", vendorAu, DateTime.UnixEpoch)], au) == "au.inf", "AU generic vendor INF restore");
+        }
+        foreach (var badAu in new[] { @"USB\VID_0BDA&PID_88120", @"USB\VID_0BDA&PID_8813", @"USB\VID_0BDA&PID_8812&REV_0001",
+                                      @"USB\VID_0BDA&PID_8812&REV_00000", @"USB\VID_0BDA&PID_8812&MI_00", @"PCI\VEN_0BDA&DEV_8812" })
+            Check(MatchActive(badAu) is null && ManualProfile(badAu, "rtl8812au") is null, "AU scope " + badAu);
 
         // Every backend kind, profile and manual model has a registered radio backend.
         foreach (var k in Enum.GetValues<ChipKind>())

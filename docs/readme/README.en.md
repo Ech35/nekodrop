@@ -1,3 +1,5 @@
+> **Unofficial RTL8812AU adaptation branch** based on NekoDrop v3.1.3 for `USB\VID_0BDA&PID_8812&REV_0000`. It uses the existing USB on-demand workflow and a 20 MHz channel width. A user reports successful installation and a positive initial trial on a Dell G3; detailed two-way results remain pending. The candidate installer is unsigned. Official updates may replace this adaptation. See the Chinese [release and recovery guide](../rtl8812au-release.md) and [source and license inventory](../rtl8812au-licenses.md).
+
 <p align="center">
   <img src="../../app/assets/nekodrop.png" width="128" alt="nekodrop">
 </p>
@@ -120,6 +122,7 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 | **Realtek** | `devourer` | RTL8852BE (`10EC:B852` / `B85B`) | On demand | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>One PC tested, 32–40 MB/s both ways</sub> |
 | **Realtek** | `devourer` | RTL8822CE (`10EC:C822`) | On demand | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>One PC tested both ways; no frame aggregation yet</sub> |
 | **Realtek** | `devourer` | RTL8832CU (USB, `2357:0150`, C8852C die) | On demand only (WinUSB takeover, offline while active) | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>🧪 Experimental, two-way tested</sub> |
+| **Realtek** | `devourer` | RTL8812AU (USB, `0BDA:8812`, `REV_0000`) | Existing USB On-Demand flow, 20 MHz | Development branch, offline checks passed. Integrated hardware and hand-back tests pending. See [integration record](../rtl8812au-handoff.md) |
 | Other | — | Qualcomm, Broadcom, Intel BE211 on Lunar Lake (`8086:A840`), legacy Intel 9260 / 9560 (8th–9th gen), other USB adapters | — | <img src="../badges/tier-unsupported.png" alt="Unsupported" height="24"> |
 
 > **USB adapters (experimental):** the Realtek RTL8832CU (USB, `2357:0150`) is driven by `nekodrop-radio-rtl.exe --usb 2357:0150` after a WinUSB binding. On-demand only: binding and takeover need administrator rights, the card is offline while AirDrop has it, and it is handed back to the Realtek / TP-Link driver afterwards. Two-way AirDrop is tested with an iPhone (PC→iPhone ~2.5 MB/s, iPhone→PC ~11 MB/s), so the tier is a provisional Silver; it becomes Gold once TX is stable and Wi-Fi hand-back works. Other USB adapters still need a port.

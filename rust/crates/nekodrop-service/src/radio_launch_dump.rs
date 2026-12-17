@@ -18,6 +18,7 @@ fn manual_id(m: &ManualModel) -> String {
         "mt7927" => "7927",
         "rtl8922ae" => "8922",
         "rtl8832cu" => "0150",
+        "rtl8812au" => "8812",
         _ => "9999",
     };
     if m.bus == RadioBus::Usb {

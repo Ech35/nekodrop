@@ -2,11 +2,12 @@
 
 `nekodrop_winusb.inf` binds the system WinUSB function driver (`winusb.sys`)
 to the USB adapters the radio daemon drives over libusb. It matches the
-generic USB ID only:
+hardware IDs below.
 
 | Adapter | USB ID | Hardware ID |
 |---|---|---|
 | TP-Link RTL8832CU (C8852C die) | `2357:0150` | `USB\VID_2357&PID_0150` |
+| Realtek RTL8812AU (Jaguar1, development build) | `0BDA:8812`, revision `0000` | `USB\VID_0BDA&PID_8812&REV_0000` |
 
 The package ships no binary of its own. The INF pulls the function driver,
 its service and its copy files from the inbox `winusb.inf` through
@@ -19,11 +20,17 @@ interface libusb's WinUSB backend enumerates and opens; the daemon reaches the
 adapter with `libusb_open_device_with_vid_pid`. Keep the GUID stable across
 releases so an existing binding keeps its interface.
 
-The generic ID ranks below the vendor's own driver, so adding the package to
-the driver store takes over nothing. `NekoDropService` (or
+The RTL8832CU generic ID ranks below the vendor's own driver. The RTL8812AU
+entry is revision-specific and its ranking after replug still needs a field test.
+Staging uses `/add-driver` without `/install`. `NekoDropService` (or
 `scripts\take-card.ps1`) binds it explicitly with
 `UpdateDriverForPlugAndPlayDevicesW` / `devcon update`; `scripts\give-card.ps1`
 and `installer\restore.ps1` hand the adapter back by removing the package.
+
+The integrated RTL8812AU build has passed offline checks. Driver binding,
+on-demand hand-back and two-way transfer with this build still need field
+validation. The radio additionally checks chip ID `04` because RTL8812EU can
+share the VID/PID. See [integration record](../../docs/rtl8812au-handoff.md).
 
 ## Build and sign
 

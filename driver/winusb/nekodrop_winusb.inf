@@ -1,10 +1,11 @@
 ; SPDX-License-Identifier: MIT
 ; WinUSB binding for the USB Wi-Fi adapters nekodrop's radios drive over
-; libusb: the TP-Link RTL8832CU (2357:0150, C8852C die). The function driver
+; libusb: TP-Link RTL8832CU (2357:0150) and experimental RTL8812AU
+; (0BDA:8812 REV_0000). The function driver
 ; is the system WinUSB (winusb.sys) through Include/Needs of the inbox
 ; winusb.inf, so this package ships no binary of its own, only this INF and
-; its catalog. Matches only the generic USB ID (no REV/interface suffix),
-; which ranks below the vendor's own driver, so adding it takes over nothing:
+; its catalog. RTL8832CU matches its generic ID, while RTL8812AU is constrained
+; to the measured revision. Staging uses /add-driver without /install;
 ; NekoDropService (or scripts\take-card.ps1) binds it explicitly. The fixed
 ; DeviceInterfaceGUIDs entry is the device interface libusb's WinUSB backend
 ; opens; the radio daemon reaches the adapter with libusb_open_device_with_vid_pid.
@@ -23,6 +24,7 @@ PnpLockdown = 1
 
 [Models.NTamd64.10.0...19041]
 %DeviceDesc% = WinUSB_Install, USB\VID_2357&PID_0150
+%DeviceDesc8812AU% = WinUSB_Install, USB\VID_0BDA&PID_8812&REV_0000
 
 [WinUSB_Install.NT]
 Include = winusb.inf
@@ -45,3 +47,4 @@ Needs   = winusb.NT.Services
 [Strings]
 Provider   = "winairdrop project"
 DeviceDesc = "TP-Link RTL8832CU Wi-Fi user-space radio (nekodrop WinUSB)"
+DeviceDesc8812AU = "Realtek RTL8812AU Wi-Fi user-space radio (nekodrop WinUSB, experimental)"

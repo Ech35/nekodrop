@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Complete 36-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
+//! Complete 37-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
 //! (v2.9.8), plus strict PnP hardware/instance ID parsing, subsystem classification,
 //! manual model overrides, vendor driver matching, and dynamic NPP-Radio v1 plugin profiles.
 
@@ -41,6 +41,7 @@ pub enum ChipKind {
     Iwx,
     Rtl8852,
     Rtl8852Usb,
+    Rtl8812Usb,
     Rtw89,
     Mt7902,
     Mt7925,
@@ -50,11 +51,12 @@ pub enum ChipKind {
 }
 
 impl ChipKind {
-    /// All 8 built-in chip kinds (excluding external `Plugin`).
+    /// All 9 built-in chip kinds (excluding external `Plugin`).
     pub const BUILTINS: &'static [ChipKind] = &[
         ChipKind::Iwx,
         ChipKind::Rtl8852,
         ChipKind::Rtl8852Usb,
+        ChipKind::Rtl8812Usb,
         ChipKind::Rtw89,
         ChipKind::Mt7902,
         ChipKind::Mt7925,
@@ -200,7 +202,14 @@ pub struct AdapterProfile {
 impl AdapterProfile {
     /// The hardware ID Windows binds a driver to: `PCI\VEN_xxxx&DEV_yyyy` or `USB\VID_xxxx&PID_yyyy`.
     pub fn hardware_id(&self) -> String {
-        hardware_id_of(self.bus, &self.vendor_id, &self.device_id)
+        let id = hardware_id_of(self.bus, &self.vendor_id, &self.device_id);
+        // Bind only the revision measured on Megatron. USB instance paths omit
+        // REV, so the radio also validates bcdDevice and the actual chip ID.
+        if self.chip == ChipKind::Rtl8812Usb {
+            format!("{id}&REV_0000")
+        } else {
+            id
+        }
     }
 
     /// The proxy INF's name without extension, as found inside a renamed `oemNN.inf`.
@@ -394,7 +403,7 @@ pub fn is_ax201_sof_hr(profile: &AdapterProfile) -> bool {
     *profile == ax201_sof_hr_profile() || *profile == ax201_sof_hr_7a70_profile()
 }
 
-/// All 36 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
+/// All 37 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C#.
 pub fn builtin_profiles() -> Vec<AdapterProfile> {
     vec![
         // Intel Qu/QuZ CNVi: AX201, 9560 class (7)
@@ -604,7 +613,25 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             MTK_RADIO_PROVIDERS,
             None,
         ),
-        // TP-Link RTL8832CU (USB, C8852C die): WinUSB, on-demand only, no register BAR (1)
+        // Experimental RTL8812AU Jaguar1 on the normal WinUSB lifecycle.
+        AdapterProfile {
+            vendor_id: "0BDA".into(),
+            device_id: "8812".into(),
+            vendor_name: "Realtek".into(),
+            family_name: "RTL8812AU (USB, experimental)".into(),
+            chip: ChipKind::Rtl8812Usb,
+            capabilities: AdapterCapabilities::RTL8852_USB,
+            bus: RadioBus::Usb,
+            active: true,
+            radio_family: None,
+            proxy_inf_name: USB_PROXY_INF.into(),
+            proxy_service: USB_PROXY_SERVICE.into(),
+            proxy_provider: PROXY_PROVIDER.into(),
+            vendor_provider_patterns: to_string_vec(REALTEK_PROVIDERS),
+            plugin_id: None,
+            plugin_launch: None,
+        },
+        // TP-Link RTL8832CU (USB, C8852C die): on-demand only, no register BAR.
         AdapterProfile {
             vendor_id: "2357".to_string(),
             device_id: "0150".to_string(),
@@ -697,6 +724,11 @@ pub fn classify_instance_id_with_plugins(
     plugin_profiles: &[AdapterProfile],
 ) -> Option<AdapterProfile> {
     if let Some((bus, vendor, device)) = parse_pnp_id(instance_id) {
+        if bus == RadioBus::Usb && vendor == "0BDA" && device == "8812"
+            && !rtl8812au_id_in_scope(instance_id)
+        {
+            return None;
+        }
         if matches_prefix_id(instance_id, AX201_SOF_HR_ID) {
             return Some(ax201_sof_hr_profile());
         }
@@ -740,6 +772,16 @@ pub fn match_active(instance_id: &str) -> Option<AdapterProfile> {
     classify_instance_id(instance_id).filter(|p| p.active)
 }
 
+/// The USB instance path can omit REV. If a revision or interface is supplied,
+/// accept only the measured, non-composite REV_0000 parent. The WinUSB INF and
+/// radio repeat this check before binding and initializing the adapter.
+fn rtl8812au_id_in_scope(id: &str) -> bool {
+    let hw = id.split('\\').nth(1).unwrap_or("").to_ascii_uppercase();
+    hw.split('&').all(|part| {
+        !part.starts_with("MI_") && (!part.starts_with("REV_") || part == "REV_0000")
+    })
+}
+
 /// Matches a slice of profiles by `(bus, vid, pid)`. Every `8086:E440` subsystem
 /// takes its built-in BE211 profile: the WH radio is ported, and the 0094 boards
 /// (AX211, GF radio) share the same transport.
@@ -748,6 +790,11 @@ pub fn match_profile<'a>(
     instance_id: &str,
 ) -> Option<&'a AdapterProfile> {
     let (bus, vid, pid) = parse_pnp_id(instance_id)?;
+    if bus == RadioBus::Usb && vid == "0BDA" && pid == "8812"
+        && !rtl8812au_id_in_scope(instance_id)
+    {
+        return None;
+    }
     profiles.iter().find(|p| {
         p.active
             && p.bus == bus
@@ -765,7 +812,7 @@ pub fn effective_mode(requested: NetMode, caps: &AdapterCapabilities) -> NetMode
     }
 }
 
-/// All 13 models selectable by hand in Settings ("Wi-Fi card").
+/// All 14 models selectable by hand in Settings ("Wi-Fi card").
 pub fn manual_models() -> Vec<ManualModel> {
     vec![
         ManualModel {
@@ -898,6 +945,16 @@ pub fn manual_models() -> Vec<ManualModel> {
             bus: RadioBus::Usb,
             vendor_name: "TP-Link",
         },
+        ManualModel {
+            key: "rtl8812au",
+            name: "Realtek RTL8812AU (USB, experimental)",
+            vendor_id: "0BDA",
+            chip: ChipKind::Rtl8812Usb,
+            capabilities: AdapterCapabilities::RTL8852_USB,
+            vendor_provider_patterns: REALTEK_PROVIDERS,
+            bus: RadioBus::Usb,
+            vendor_name: "Realtek",
+        },
     ]
 }
 
@@ -907,6 +964,9 @@ pub fn manual_profile(instance_or_hw_id: &str, model_key: &str) -> Option<Adapte
     let (bus, v, d) = parse_pnp_id(instance_or_hw_id)?;
     let m = manual_models().into_iter().find(|x| x.key == model_key)?;
     if m.bus != bus || m.vendor_id != v {
+        return None;
+    }
+    if m.chip == ChipKind::Rtl8812Usb && (d != "8812" || !rtl8812au_id_in_scope(instance_or_hw_id)) {
         return None;
     }
     if m.key == "mt7925" && !matches!(d.as_str(), "7925" | "0717") {
@@ -989,9 +1049,33 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn catalog_has_36_active_unique_valid_profiles() {
+    fn rtl8812au_exact_scope_binding_and_modes() {
+        let au = match_active(r"USB\VID_0BDA&PID_8812&REV_0000").unwrap();
+        assert_eq!(au.chip, ChipKind::Rtl8812Usb);
+        assert_eq!(au.bus, RadioBus::Usb);
+        assert_eq!(au.hardware_id(), r"USB\VID_0BDA&PID_8812&REV_0000");
+        assert_eq!(au.proxy_service, "WinUSB");
+        assert_eq!(au.proxy_inf_name, "nekodrop_winusb.inf");
+        assert_eq!(au.capabilities.min_bar_bytes, 0);
+        assert_eq!(effective_mode(NetMode::Concurrent, &au.capabilities), NetMode::OnDemand);
+        assert_eq!(effective_mode(NetMode::Off, &au.capabilities), NetMode::Off);
+        assert!(match_active(r"usb\vid_0bda&pid_8812\test").is_some());
+        for id in [r"USB\VID_0BDA&PID_88120", r"USB\VID_0BDA&PID_8813",
+                   r"USB\VID_0BDA&PID_8812&REV_0001", r"USB\VID_0BDA&PID_8812&REV_00000",
+                   r"USB\VID_0BDA&PID_8812&MI_00", r"PCI\VEN_0BDA&DEV_8812"] {
+            assert!(match_active(id).is_none(), "wrong automatic match: {id}");
+            assert!(manual_profile(id, "rtl8812au").is_none(), "wrong manual match: {id}");
+            assert!(match_profile(&builtin_profiles(), id).is_none());
+        }
+        assert_eq!(manual_profile(r"USB\VID_0BDA&PID_8812", "rtl8812au").unwrap().hardware_id(), au.hardware_id());
+        assert!(is_vendor_provider_match(&au, "Realtek Semiconductor Corp."));
+        assert!(!is_vendor_provider_match(&au, PROXY_PROVIDER));
+    }
+
+    #[test]
+    fn catalog_has_37_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 36);
+        assert_eq!(profiles.len(), 37);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();
@@ -1202,7 +1286,7 @@ mod tests {
     #[test]
     fn manual_models_and_rules_match_csharp() {
         let models = manual_models();
-        assert_eq!(models.len(), 13);
+        assert_eq!(models.len(), 14);
         let keys: HashSet<_> = models.iter().map(|m| m.key).collect();
         assert_eq!(keys.len(), models.len(), "duplicate manual model keys");
 

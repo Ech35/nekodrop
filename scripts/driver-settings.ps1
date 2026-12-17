@@ -27,7 +27,7 @@ $WinUsbSettings = @{
   CertSubject  = $DriverSettings.CertSubject
   CertFile     = $DriverSettings.CertFile
   # 'vendor:device' USB IDs the INF matches (TP-Link RTL8832CU, C8852C die).
-  UsbIds       = @('2357:0150')
+  UsbIds       = @('2357:0150', '0BDA:8812')
   TrustStores  = $DriverSettings.TrustStores
 }
 
@@ -67,7 +67,9 @@ function Get-WinUsbCard {
   $pattern = '^USB\\(?:' + (($WinUsbSettings.UsbIds | ForEach-Object {
                 $v, $d = $_ -split ':'; "VID_$v&PID_$d" }) -join '|') + ')(?=&|\\|$)'
   Get-PnpDevice -PresentOnly |
-    Where-Object { $_.InstanceId -match $pattern } |
+    Where-Object { $_.InstanceId -match $pattern -and
+      ($_.InstanceId -notmatch '^USB\\VID_0BDA&PID_8812(?=&|\\|$)' -or
+       $_.InstanceId -match '^USB\\VID_0BDA&PID_8812(?:&REV_0000)?(?:\\|$)') } |
     Select-Object -First 1
 }
 
@@ -83,7 +85,9 @@ function Get-WinUsbCardHardwareId {
   if (-not $card) { return $null }
   # The generic ID the INF matches: USB\VID_2357&PID_0150 (no REV/interface).
   if ($card.InstanceId -match '^USB\\VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})') {
-    return ("USB\VID_$($Matches[1])&PID_$($Matches[2])").ToUpper()
+    $hw = ("USB\VID_$($Matches[1])&PID_$($Matches[2])").ToUpper()
+    if ($hw -eq 'USB\VID_0BDA&PID_8812') { $hw += '&REV_0000' }
+    return $hw
   }
   return $null
 }

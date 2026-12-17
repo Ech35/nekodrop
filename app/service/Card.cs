@@ -69,7 +69,8 @@ public static class Card
     public static string PickVendorInf(IEnumerable<(string Path, string Text, DateTime Written)> infs, AdapterProfile profile)
     {
         var id = new System.Text.RegularExpressions.Regex(
-            System.Text.RegularExpressions.Regex.Escape(profile.HardwareId) + "(?![0-9A-Fa-f])",
+            // The vendor can list the generic ID even when our binding is revision-specific.
+            System.Text.RegularExpressions.Regex.Escape(CardCatalog.HardwareIdOf(profile.Bus, profile.VendorId, profile.DeviceId)) + "(?![0-9A-Fa-f])",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var net = new System.Text.RegularExpressions.Regex(@"^\s*Class\s*=\s*""?Net""?\s*(;.*)?$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);

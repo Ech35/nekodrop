@@ -125,7 +125,8 @@ driver ("a wheel") is a one-step addition; the rest are driver ports.
 |---|---|
 | Realtek RTL8852CE `10EC:C852` | done (winawdl + devourer) |
 | Realtek RTL8852BE `10EC:B852`/`B85B` | done, experimental (`devourer` 8852B PCIe; `10EC:B852` bring-up/RXQ/RPQ verified, two-way AirDrop with an iPhone tested on one PC); RTL8851BE `B851` remains separate |
-| Realtek USB adapters (RTL8812AU/8821AU/8812BU/8812CU/8852BU/8852CU…) | devourer drives them over libusb; winawdl's radio only opens PCIe, and they need a WinUSB driver |
+| Realtek RTL8812AU USB `0BDA:8812`, revision `0000` | Integrated into the existing WinUSB/libusb path on this development branch. Offline checks pass. The previous dedicated build transferred both ways on Megatron, channel 6 / 20 MHz. The integrated build and driver hand-back still await field validation. See [integration record](rtl8812au-handoff.md) |
+| Other Realtek USB adapters (RTL8821AU/8812BU/8812CU/8852BU/8852CU…) | Check the compatibility matrix for shipped IDs. devourer supplies chip implementations, and each additional ID still needs verified chip dispatch, WinUSB binding and hand-back tests |
 | Intel Ma `2729`, SnJ `2726` | `cards.h` knows them; needs the `SnJ` firmware and API 72–83 command versions (`7E40` with the GF radio runs experimentally on `ma-b0-gf-a0-89`) |
 | MediaTek MT7921/MT7922 `14C3:7961`/`0608`/`7922`/`0616` | no Windows user-mode driver yet: a port of Linux mt76 |
 | Intel BE200 / BE201 | done, experimental: the MLD command set (API 86+) is implemented ([BE200.md](BE200.md)) |

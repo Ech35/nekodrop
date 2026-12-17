@@ -4,6 +4,9 @@
 ; (nekodrop-airdrop.exe), native Rust protocol workers, the register-proxy
 ; driver, TAP-Windows, firewall rules and the service.
 #define AppVersion "3.1.3"
+#ifndef StageDir
+  #define StageDir "..\build\stage"
+#endif
 
 [Setup]
 AppId={{6C1F2E7A-4B8E-4E57-9C61-5E2B1D0A9F31}
@@ -94,7 +97,7 @@ uk.ServiceDisabled=nekodrop оновлено. AirDrop призупинено, б
 Name: "desktop"; Description: "{cm:Desktop}"; Flags: unchecked
 
 [Files]
-Source: "..\build\stage\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
+Source: "{#StageDir}\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
 
 [Icons]
 ; The AppUserModelID lets Windows show nekodrop's notifications under its own name.

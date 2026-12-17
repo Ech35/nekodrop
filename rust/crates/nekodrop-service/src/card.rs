@@ -148,7 +148,9 @@ pub struct InfCandidate {
 /// Of `infs`, returns the newest network (`Class=Net`) INF that names the card's
 /// hardware ID and is not nekodrop's own; returns `""` when none matches.
 pub fn pick_vendor_inf(infs: &[InfCandidate], profile: &AdapterProfile) -> String {
-    let hardware_id = profile.hardware_id();
+    // Vendor INFs may list the generic USB ID, while our AU binding uses the
+    // measured revision. Accept the generic vendor entry during hand-back.
+    let hardware_id = crate::card_catalog::hardware_id_of(profile.bus, &profile.vendor_id, &profile.device_id);
     let proxy_stem = profile.proxy_inf_stem();
     let net_re = net_class_regex();
 

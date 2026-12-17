@@ -28,7 +28,7 @@ impl RadioVendor {
     /// USB vendor IDs of adapters shipping this vendor's chips (e.g. TP-Link "2357").
     pub const fn usb_vendor_ids(self) -> &'static [&'static str] {
         match self {
-            RadioVendor::Realtek => &["2357"],
+            RadioVendor::Realtek => &["2357", "0BDA"],
             RadioVendor::Intel | RadioVendor::MediaTek => &[],
         }
     }
@@ -38,7 +38,7 @@ impl RadioVendor {
 pub const fn vendor_of(chip: ChipKind) -> Option<RadioVendor> {
     match chip {
         ChipKind::Iwx => Some(RadioVendor::Intel),
-        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtw89 => Some(RadioVendor::Realtek),
+        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtl8812Usb | ChipKind::Rtw89 => Some(RadioVendor::Realtek),
         ChipKind::Mt7902 | ChipKind::Mt7925 | ChipKind::Mt792x | ChipKind::Mt7927 => {
             Some(RadioVendor::MediaTek)
         }
@@ -277,7 +277,7 @@ pub fn chip_traits(chip: ChipKind) -> ChipTraits {
             early_firmware_fault: true,
             ..Default::default()
         },
-        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb => ChipTraits {
+        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtl8812Usb => ChipTraits {
             stop: RadioStop::ExitsOnPipeClose,
             ..Default::default()
         },
@@ -321,7 +321,7 @@ pub fn chip_traits(chip: ChipKind) -> ChipTraits {
 pub const fn chip_exe_name(chip: ChipKind) -> &'static str {
     match chip {
         ChipKind::Iwx => "nekodrop-radio.exe",
-        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb => "nekodrop-radio-rtl.exe",
+        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtl8812Usb => "nekodrop-radio-rtl.exe",
         ChipKind::Rtw89 => "nekodrop-radio-rtw89.exe",
         ChipKind::Mt7902 | ChipKind::Mt7925 | ChipKind::Mt7927 => "nekodrop-radio-mt.exe",
         ChipKind::Mt792x => "nekodrop-radio-mtk.exe",
@@ -419,6 +419,8 @@ pub fn supported_options(profile: &AdapterProfile) -> RadioOptions {
         ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtw89 => {
             RadioOptions::HIGH_THROUGHPUT
         }
+        // Only 20 MHz has been measured on the AU. Do not advertise HE80.
+        ChipKind::Rtl8812Usb => RadioOptions::NONE,
         ChipKind::Plugin => {
             let mut opts = RadioOptions::NONE;
             if caps.supports_concurrent_wifi {
@@ -436,6 +438,11 @@ fn adapt_start(start: &RadioStart) -> RadioStart {
     let mut s = start.clone();
     s.width = start.effective_width();
     match s.profile.chip {
+        ChipKind::Rtl8812Usb => {
+            s.width = 20;
+            s.high_throughput = false;
+            s.awdl_he80_off = true;
+        }
         ChipKind::Iwx
             // AX201 SoF/HR2 (docs/AX201-SOF.md): 5 GHz at 20 MHz, without HE80. Sending
             // stalls at 80 MHz on 44 as well as on 149 (#478).
@@ -533,7 +540,7 @@ pub fn build_radio_launch(start: &RadioStart) -> RadioLaunch {
             }
         }
         ChipKind::Rtl8852 => {}
-        ChipKind::Rtl8852Usb => {
+        ChipKind::Rtl8852Usb | ChipKind::Rtl8812Usb => {
             args.push("--usb".to_string());
             args.push(
                 format!("{}:{}", adapted.profile.vendor_id, adapted.profile.device_id)
@@ -631,6 +638,24 @@ mod tests {
         assert_eq!(got.exe_name, exe);
         let want: Vec<String> = expected_args.iter().map(|s| (*s).to_string()).collect();
         assert_eq!(got.args, want);
+    }
+
+    #[test]
+    fn rtl8812au_uses_normal_usb_launch_without_station_or_he80() {
+        let au = match_active(r"USB\VID_0BDA&PID_8812").unwrap();
+        assert_eq!(supported_options(&au), RadioOptions::NONE);
+        for channel in [6, 44, 149, 36] {
+            let mut start = RadioStart::new(au.clone(), channel);
+            start.sta_conf = Some("sta.conf".into());
+            start.fast_unlock = true;
+            start.coex_plan = true;
+            start.high_throughput = true;
+            let launch = build_radio_launch(&start);
+            assert_launch(&launch, "nekodrop-radio-rtl.exe",
+                          &[&channel.to_string(), "--width", "20", "--usb", "0bda:8812"]);
+            assert_eq!(launch.awdl_he80_override, Some(false));
+        }
+        assert_eq!(chip_traits(au.chip).stop, RadioStop::ExitsOnPipeClose);
     }
 
     #[test]

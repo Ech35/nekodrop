@@ -115,6 +115,7 @@ $WifiChips = @{
   # TP-Link USB adapters (Realtek silicon under TP-Link's own USB VID), driven
   # over libusb/WinUSB. The RTL8832CU is the C8852C die the RTL backend runs.
   '2357:0150' = @('supported-rtl-usb', 'TP-Link RTL8832CU (USB)')
+  '0BDA:8812' = @('supported-rtl-usb', 'Realtek RTL8812AU (USB, experimental)')
 }
 # kind -> what the report says, and a hint for the reader (may be empty).
 $WifiKinds = @{
@@ -158,7 +159,8 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
     # A USB adapter nekodrop drives (its ID is in the table with a supported
     # kind); every other USB adapter stays unsupported.
     $key = $vendor + ':' + $device
-    if ($vendor -and $WifiChips.ContainsKey($key) -and $WifiChips[$key][0] -like 'supported*') {
+    $auInScope = ($key -ne '0BDA:8812' -or $id -match '^USB\\VID_0BDA&PID_8812(?:&REV_0000)?(?:\\|$)')
+    if ($auInScope -and $vendor -and $WifiChips.ContainsKey($key) -and $WifiChips[$key][0] -like 'supported*') {
       $kind = $WifiChips[$key][0]; $chip = $WifiChips[$key][1]
     } else { $kind = 'usb' }
   }
@@ -199,7 +201,7 @@ function Test-KnownWifiId([string]$InstanceId) {
 # The supported-card check: exact Intel, Realtek, MediaTek and TP-Link USB IDs,
 # with a 4-hex boundary so a 5-digit device ID (e.g. DEV_43F01, DEV_C8520 or
 # PID_01500) can never match.
-$SupportedCardPattern = '^(?:PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717|7927|6639|0738))|USB\\VID_2357&PID_0150)(?=&|\\|$)'
+$SupportedCardPattern = '^(?:PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717|7927|6639|0738))|USB\\(?:VID_2357&PID_0150|VID_0BDA&PID_8812(?=&REV_0000(?:\\|$)|\\|$)))(?=&|\\|$)'
 # 8086:7740 is the Arrow Lake CNVi slot. Which radio module sits on it (AX203
 # HR, AX211 GF, BE201/BE211 Wi-Fi 7) the radio only reads at bring-up, so the
 # card failed there with "unsupported card: Bz with RF type ..." (#30). Intel's
@@ -437,7 +439,7 @@ if ($SelfTest) {
   function Ascii([string]$s) { return ("$s" -cmatch '^[\x09\x0A\x0D\x20-\x7E]*$') }
 
   # Exact supported IDs with a 4-hex boundary.
-  if ($SupportedCardPattern -ne '^(?:PCI\\(?:VEN_8086&DEV_(43F0|A0F0|02F0|06F0|34F0|3DF0|4DF0|2723|2725|7A70|7AF0|51F0|51F1|54F0|7F70|7740|A840|7E40|E440)|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717|7927|6639|0738))|USB\\VID_2357&PID_0150)(?=&|\\|$)') {
+  if ($SupportedCardPattern -ne '^(?:PCI\\(?:VEN_8086&DEV_(43F0|A0F0|02F0|06F0|34F0|3DF0|4DF0|2723|2725|7A70|7AF0|51F0|51F1|54F0|7F70|7740|A840|7E40|E440)|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717|7927|6639|0738))|USB\\(?:VID_2357&PID_0150|VID_0BDA&PID_8812(?=&REV_0000(?:\\|$)|\\|$)))(?=&|\\|$)') {
     $fail += "supported-card pattern changed: $SupportedCardPattern"
   }
   foreach ($mtkDev in '7902', '7961', '0608', '7922', '0616') {
@@ -488,6 +490,21 @@ if ($SelfTest) {
     $rc = Classify-WifiCard $okRtw89
     if ($rc.Kind -ne 'supported-rtw89' -or $rc.Chip -ne 'Realtek RTL8922AE') { $fail += "$okRtw89 classified as $($rc.Kind) / $($rc.Chip)" }
   }
+  foreach ($auId in 'USB\VID_0BDA&PID_8812', 'USB\VID_0BDA&PID_8812&REV_0000') {
+    if (-not (Test-SupportedWifiCard (Dev $auId 'Realtek RTL8812AU'))) { $fail += "AU not accepted by installer: $auId" }
+  }
+  foreach ($auId in 'USB\VID_0BDA&PID_88120', 'USB\VID_0BDA&PID_8812&REV_0001', 'USB\VID_0BDA&PID_8812&MI_00') {
+    if (Test-SupportedWifiCard (Dev $auId 'Realtek RTL8812AU')) { $fail += "AU install target widened: $auId" }
+  }
+
+  # AU uses the same USB lifecycle, constrained to the measured parent/revision.
+  foreach ($auId in 'USB\VID_0BDA&PID_8812', 'USB\VID_0BDA&PID_8812&REV_0000', 'usb\vid_0bda&pid_8812\test') {
+    $au = Classify-WifiCard $auId
+    if ($au.Kind -ne 'supported-rtl-usb' -or -not (Test-KnownWifiId $auId)) { $fail += "AU not recognized: $auId" }
+  }
+  foreach ($auId in 'USB\VID_0BDA&PID_88120', 'USB\VID_0BDA&PID_8812&REV_0001', 'USB\VID_0BDA&PID_8812&REV_00000', 'USB\VID_0BDA&PID_8812&MI_00', 'USB\VID_0BDA&PID_8813') {
+    if ((Classify-WifiCard $auId).Kind -eq 'supported-rtl-usb' -or (Test-KnownWifiId $auId)) { $fail += "AU scope widened: $auId" }
+  }
   # The TP-Link RTL8832CU USB adapter (2357:0150): accepted in all forms, with a
   # 4-hex boundary; every other USB adapter stays unsupported.
   foreach ($okUsb in 'USB\VID_2357&PID_0150\00E04C000001', 'USB\VID_2357&PID_0150', 'USB\VID_2357&PID_0150\4&1', 'usb\vid_2357&pid_0150&rev_0100') {
@@ -495,13 +512,13 @@ if ($SelfTest) {
     $uc = Classify-WifiCard $okUsb
     if ($uc.Kind -ne 'supported-rtl-usb' -or $uc.Chip -ne 'TP-Link RTL8832CU (USB)') { $fail += "$okUsb classified as $($uc.Kind) / $($uc.Chip)" }
   }
-  foreach ($noUsb in 'USB\VID_2357&PID_01500\1', 'USB\VID_2357&PID_0151\1', 'USB\VID_0BDA&PID_8812\1') {
+  foreach ($noUsb in 'USB\VID_2357&PID_01500\1', 'USB\VID_2357&PID_0151\1', 'USB\VID_0BDA&PID_8813\1') {
     if ($noUsb -match $SupportedCardPattern) { $fail += "$noUsb accepted as supported" }
   }
   if ((Classify-WifiCard 'USB\VID_2357&PID_01500\1').Kind -eq 'supported-rtl-usb') { $fail += '5-digit PID_01500 matched as RTL8832CU' }
-  if ((Classify-WifiCard 'USB\VID_0BDA&PID_8812\1').Kind -ne 'usb') { $fail += 'an unsupported USB adapter is not classified usb' }
+  if ((Classify-WifiCard 'USB\VID_0BDA&PID_8813\1').Kind -ne 'usb') { $fail += 'an unsupported USB adapter is not classified usb' }
   if (-not (Test-KnownWifiId 'USB\VID_2357&PID_0150')) { $fail += '2357:0150 not found as Wi-Fi by its ID' }
-  if (Test-KnownWifiId 'USB\VID_0BDA&PID_8812') { $fail += 'an unsupported USB adapter listed as known Wi-Fi' }
+  if (Test-KnownWifiId 'USB\VID_0BDA&PID_8813') { $fail += 'an unsupported USB adapter listed as known Wi-Fi' }
   $usbDev = Dev 'USB\VID_2357&PID_0150\00E04C000001' 'TP-Link RTL8832CU Wireless LAN 802.11ac USB NIC'
   if (-not (Test-SupportedWifiCard $usbDev)) { $fail += '2357:0150 USB not accepted as a supported card' }
   foreach ($no in 'PCI\VEN_8086&DEV_43F01&SUBSYS_00748086', 'PCI\VEN_8086&DEV_272B1&SUBSYS_00F48086', 'PCI\VEN_10EC&DEV_C8520&SUBSYS_C85210EC', 'PCI\VEN_10EC&DEV_B8520&SUBSYS_B85217AA', 'PCI\VEN_10EC&DEV_89220&SUBSYS_892210EC', 'PCI\VEN_10EC&DEV_8852&SUBSYS_885217AA', 'PCI\VEN_10EC&DEV_8168&SUBSYS_86771043', 'PCI\VEN_8086&DEV_15F3&SUBSYS_00008086') {
@@ -553,7 +570,7 @@ if ($SelfTest) {
   # by name, Intel Meteor Lake and BE200, an Intel ID nobody knows, Qualcomm,
   # Broadcom and an unknown vendor's wireless adapter: PCIe first, at most 5.
   $manyPnp = @(
-    (Dev 'USB\VID_0BDA&PID_8812\00E04C000001' 'Realtek 8812AU Wireless LAN 802.11ac USB NIC'),
+    (Dev 'USB\VID_0BDA&PID_8813\00E04C000001' 'Realtek unsupported USB Wireless LAN 802.11ac USB NIC'),
     (Dev 'PCI\VEN_14C3&DEV_7663&SUBSYS_E0CD1A3B&REV_00\4&1' 'MediaTek Wi-Fi MT7663 PCIe Adapter'),
     (Dev 'PCI\VEN_8086&DEV_2729&SUBSYS_00908086&REV_20\3&1' 'Intel(R) Wi-Fi 6E AX211 160MHz'),
     (Dev 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1' 'Intel(R) Wi-Fi 7 BE200 320MHz'),
@@ -568,7 +585,7 @@ if ($SelfTest) {
   $all = @(Select-WirelessDevices ($manyPnp | Select-Object -First 3) @())
   if ($all.Count -ne 3 -or $all[-1].InstanceId -notmatch '^USB\\') { $fail += 'the USB adapter is not listed after the PCIe cards' }
   $msg = Format-UnsupportedCardMessage $all
-  foreach ($want in 'USB\VID_0BDA&PID_8812', 'not supported: USB adapter', 'MediaTek MT7663', 'not supported: MediaTek', 'Intel Ma (Meteor Lake CNVi)', 'firmware is not shipped upstream') {
+  foreach ($want in 'USB\VID_0BDA&PID_8813', 'not supported: USB adapter', 'MediaTek MT7663', 'not supported: MediaTek', 'Intel Ma (Meteor Lake CNVi)', 'firmware is not shipped upstream') {
     if (-not $msg.Contains($want)) { $fail += "message lacks '$want'" }
   }
   if ($msg.Contains('00E04C000001')) { $fail += 'message shows the USB serial number' }
@@ -985,10 +1002,10 @@ $winusbInf = Join-Path $driver 'nekodrop_winusb.inf'
 $hasWinusb = Test-Path -LiteralPath $winusbInf
 # A PC whose only supported card is the USB adapter cannot run without it.
 if (-not $hasWinusb) {
-  $usbPresent = [bool]@($pnpAll | Where-Object { "$($_.InstanceId)" -match '^USB\\VID_2357&PID_0150(?=&|\\|$)' }).Count
+  $usbPresent = [bool]@($pnpAll | Where-Object { "$($_.InstanceId)" -match '^USB\\(?:VID_2357&PID_0150|VID_0BDA&PID_8812(?=&REV_0000(?:\\|$)|\\|$))(?=&|\\|$)' }).Count
   $pciPresent = [bool]@($pnpAll | Where-Object { (Test-SupportedWifiCard $_) -and "$($_.InstanceId)" -match '^PCI\\' }).Count
   if ($usbPresent -and -not $pciPresent) {
-    throw 'The TP-Link RTL8832CU USB adapter needs the WinUSB driver package (driver\nekodrop_winusb.inf), which this installer does not carry. Rebuild the installer with scripts\build-installer.ps1.'
+    throw 'The supported Realtek USB adapter needs the WinUSB driver package (driver\nekodrop_winusb.inf), which this installer does not carry. Rebuild the installer with scripts\build-installer.ps1.'
   }
 }
 # signtool.exe with its output captured. Under $ErrorActionPreference = 'Stop',
